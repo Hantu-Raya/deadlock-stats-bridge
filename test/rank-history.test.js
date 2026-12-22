@@ -8,7 +8,10 @@ import {
   buildChartSvg,
   groupPoints,
   monotonePath,
+  buildHoverSvg,
   normalizeHistory,
+  pointAt,
+  pointDetails,
   normalizeRanks,
   parseRankQuery,
   runRankHistory,
@@ -97,7 +100,7 @@ test("history keeps ranked badged matches once, oldest first, as tier ordinals",
     match(7, 700, 120),
     { match_id: "8", start_time: 800, match_mode: 4, ranked_display_badge: 113 },
   ]);
-  assert.deepEqual(points, [[100, 54], [300, 65]], "badge 96 = Phantom 6 -> 54; 115 = Eternus 5 -> 65; invalid subranks, unranked and malformed rows are dropped");
+  assert.deepEqual(points.map((point) => point.slice(0, 2)), [[100, 54], [300, 65]], "badge 96 = Phantom 6 -> 54; 115 = Eternus 5 -> 65; invalid subranks, unranked and malformed rows are dropped");
   assert.throws(() => normalizeHistory({ not: "an array" }), /invalid/);
 });
 
@@ -313,7 +316,7 @@ test("the early request is reused, so a page load still costs one history call",
 });
 
 test("the early request respects stored data and rejects bad queries", () => {
-  const key = "dlrh:history:v2:487348881";
+  const key = "dlrh:history:v3:487348881";
   const now = 1_800_000_000_000;
   assert.equal(early(query(), { [key]: JSON.stringify({ t: now - 299_000, value: {} }) }, now).urls.length, 0, "fresh data needs no request");
   assert.equal(early(query(), { [key]: JSON.stringify({ t: now - 301_000, value: {} }) }, now).urls.length, 1, "old data is refreshed");
@@ -343,4 +346,35 @@ test("the page reports progress, with remembered matches at once, only to a host
   assert.equal(later.seen[0].matches.length, 2, "matches from the last visit show while the new ones load");
   const older = await titles({});
   assert.equal(older.seen.length, 1, "a released version gets no progress titles");
+});
+
+test("the hover card describes one match, or a group of matches", () => {
+  const ranks = normalizeRanks([]);
+  const noon = Date.UTC(2026, 10, 3, 12) / 1000;
+  const points = [[noon, 50, 1, 6, 12, 5, 8, 2040], [noon + 86400, 52, 0, 1, 3, 9, 4, 1800], [noon + 2 * 86400, 51, 1, 6, 6, 1, 3, 1500]];
+  const single = buildHoverSvg(points, pointDetails(points, 1), ranks, 0);
+  assert.match(single, />Win<\/tspan> as Abrams</);
+  assert.match(single, />12 \/ 5 \/ 8 K \/ D \/ A, 34 min</);
+  assert.match(single, />Nov 3, 2026</);
+  assert.match(buildHoverSvg(points, pointDetails(points, 1), ranks, 1), />Loss<\/tspan> as Infernus</);
+  const [group, rest] = pointDetails(points, 2);
+  assert.deepEqual([group.matches, group.wins, group.losses, group.kda], [2, 1, 1, [7.5, 7, 6]]);
+  assert.equal(rest.matches, 1, "the last group may be smaller");
+  const grouped = buildHoverSvg([[noon + 86400, 51], [noon + 2 * 86400, 51]], [group, rest], ranks, 0);
+  assert.match(grouped, /2 matches: .*1 won.*1 lost/);
+  assert.match(grouped, />Nov 3 to Nov 4, 2026</);
+});
+
+test("the hover card follows the nearest point and stays inside the chart", () => {
+  const points = Array.from({ length: 12 }, (_, index) => [1_700_000_000 + index * 86400, 50 + (index % 5)]);
+  const details = pointDetails(points.map((point) => [...point, 1, 6, 1, 2, 3, 1200]), 1);
+  const size = { width: 1000, height: 132 };
+  assert.equal(pointAt(points, 136, 60, size), 0);
+  assert.equal(pointAt(points, 840, 60, size), 11);
+  assert.equal(pointAt(points, 40, 60, size), -1, "the rank names have no card");
+  assert.equal(pointAt(points, 940, 60, size), -1, "the current rank has no card");
+  points.forEach((_, index) => {
+    const [, x, y, width, height] = /<rect x="([\d.]+)" y="([\d.]+)" width="(\d+)" height="(\d+)"/.exec(buildHoverSvg(points, details, [], index, size)).map(Number);
+    assert.ok(x >= 0 && x + width <= 850 && y >= 0 && y + height <= 132, `card ${index} at ${x},${y}`);
+  });
 });

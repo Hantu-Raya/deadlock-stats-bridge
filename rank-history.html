@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <title>Deadlock Rank History</title>
     <link rel="preconnect" href="https://api.deadlock-api.com" crossorigin>
-    <link rel="modulepreload" href="./src/rank-history.js?v=20261222-2">
-    <link rel="modulepreload" href="./src/api.js?v=20261222-2">
-    <link rel="modulepreload" href="./src/page-cache.js?v=20261222-2">
-    <link rel="modulepreload" href="./src/page-status.js?v=20261222-2">
+    <link rel="modulepreload" href="./src/rank-history.js?v=20261222-3">
+    <link rel="modulepreload" href="./src/api.js?v=20261222-3">
+    <link rel="modulepreload" href="./src/heroes.js?v=20261222-3">
+    <link rel="modulepreload" href="./src/page-cache.js?v=20261222-3">
+    <link rel="modulepreload" href="./src/page-status.js?v=20261222-3">
     <script>
       // Ask for the match history while the modules load. rank-history.js reuses this one response.
       (function () {
@@ -15,7 +16,7 @@
           var query = new URLSearchParams(location.search);
           var account = query.get("account_id") || "";
           if (query.get("protocol") !== "1" || !/^[1-9][0-9]{0,9}$/.test(account)) return;
-          var stored = JSON.parse(localStorage.getItem("dlrh:history:v2:" + account) || "null");
+          var stored = JSON.parse(localStorage.getItem("dlrh:history:v3:" + account) || "null");
           var age = stored ? Date.now() - stored.t : -1;
           if (age >= 0 && age < 300000) return;
           var url = "https://api.deadlock-api.com/v1/players/" + account + "/match-history";
@@ -52,6 +53,6 @@
     </style>
   </head>
   <body>
-    <script type="module" src="./src/rank-history.js?v=20261222-2"></script>
+    <script type="module" src="./src/rank-history.js?v=20261222-3"></script>
   </body>
 </html>

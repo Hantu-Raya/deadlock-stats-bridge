@@ -1,8 +1,9 @@
 // Display page for the ShowRank "Rank History" profile tab.
-// Panorama shows this page in a noninteractive CitadelHTMLPanel and reads only the status title.
-import { ApiError, fetchEnvelope } from "./api.js?v=20261222-2";
-import { readCache, writeCache } from "./page-cache.js?v=20261222-2";
-import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-2";
+// Panorama reads only the status title. The mouse reaches the page for the hover card on the chart.
+import { ApiError, fetchEnvelope } from "./api.js?v=20261222-3";
+import { heroName } from "./heroes.js?v=20261222-3";
+import { readCache, writeCache } from "./page-cache.js?v=20261222-3";
+import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-3";
 
 export const RANK_TITLE_PREFIX = "DLRANKH1:";
 export const RANK_PROTOCOL = 1;
@@ -13,7 +14,7 @@ export const HISTORY_TTL_MS = 5 * 60 * 1000;
 const REMEMBERED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const RANKS_TTL_MS = 60 * 60 * 1000;
 const API_ORIGIN = "https://api.deadlock-api.com";
-const HISTORY_PREFIX = "dlrh:history:v2:";
+const HISTORY_PREFIX = "dlrh:history:v3:";
 export const MATCH_ROWS = 9;
 const RANKS_KEY = "dlrh:ranks:v2";
 const MAX_HISTORY_ENTRIES = 8;
@@ -50,7 +51,15 @@ export function badgeOrdinal(badge) {
   return (tier - 1) * SUBRANKS + subrank;
 }
 
-/** Ranked matches with a valid badge, deduplicated by match id, oldest first, as [startTime, ordinal]. */
+const NOT_SCORED = 5;
+const count = (value) => Number.isSafeInteger(value) && value >= 0;
+const matchResult = (row) => (row.player_match_outcome === NOT_SCORED ? 2 : row.match_result === row.player_team ? 1 : 0);
+const DETAIL_FIELDS = ["hero_id", "player_kills", "player_deaths", "player_assists", "match_duration_s"];
+
+/**
+ * Ranked matches with a valid badge, deduplicated by match id, oldest first, as
+ * [startTime, ordinal, result, heroId, kills, deaths, assists, duration_s]. result: 0 loss, 1 win, 2 not scored.
+ */
 export function normalizeHistory(data) {
   if (!Array.isArray(data)) throw invalidPayload();
   const byMatch = new Map();
@@ -58,17 +67,15 @@ export function normalizeHistory(data) {
     if (!row || typeof row !== "object" || row.match_mode !== RANKED_MATCH_MODE) continue;
     if (!Number.isSafeInteger(row.match_id) || !Number.isSafeInteger(row.start_time) || row.start_time <= 0) continue;
     const ordinal = badgeOrdinal(row.ranked_display_badge);
-    if (ordinal && !byMatch.has(row.match_id)) byMatch.set(row.match_id, [row.start_time, ordinal, row.match_id]);
+    if (ordinal && !byMatch.has(row.match_id)) byMatch.set(row.match_id, { id: row.match_id, point: [row.start_time, ordinal, matchResult(row), ...DETAIL_FIELDS.map((field) => (count(row[field]) ? row[field] : 0))] });
   }
   return [...byMatch.values()]
-    .sort((a, b) => a[0] - b[0] || a[2] - b[2])
-    .map(([time, ordinal]) => [time, ordinal]);
+    .sort((a, b) => a.point[0] - b.point[0] || a.id - b.id)
+    .map(({ point }) => point);
 }
 
 const STREET_BRAWL_GAME_MODE = 4;
 const STREET_BRAWL = 9;
-const NOT_SCORED = 5;
-const count = (value) => Number.isSafeInteger(value) && value >= 0;
 
 /**
  * The newest matches for the native match blocks, as
@@ -84,7 +91,7 @@ export function latestMatches(data) {
     .slice(0, MATCH_ROWS)
     .map((row) => [
       row.match_id, row.hero_id, row.start_time, row.match_duration_s, row.net_worth,
-      row.player_match_outcome === NOT_SCORED ? 2 : row.match_result === row.player_team ? 1 : 0,
+      matchResult(row),
       row.game_mode === STREET_BRAWL_GAME_MODE ? STREET_BRAWL : row.match_mode,
     ]);
 }
@@ -125,6 +132,26 @@ export function groupPoints(points, size) {
   return grouped;
 }
 
+/** What the hover card says about each point of groupPoints(points, size). */
+export function pointDetails(points, size) {
+  const details = [];
+  for (let start = 0; start < points.length; start += size) {
+    const bucket = points.slice(start, start + size);
+    const mean = (index) => bucket.reduce((sum, point) => sum + point[index], 0) / bucket.length;
+    details.push({
+      matches: bucket.length,
+      wins: bucket.filter((point) => point[2] === 1).length,
+      losses: bucket.filter((point) => point[2] === 0).length,
+      from: bucket[0][0],
+      to: bucket.at(-1)[0],
+      hero: bucket.length === 1 ? bucket[0][3] : 0,
+      kda: [mean(4), mean(5), mean(6)],
+      minutes: Math.round(mean(7) / 60),
+    });
+  }
+  return details;
+}
+
 const round = (value) => Math.round(value * 100) / 100;
 
 /** Fritsch-Carlson monotone cubic through strictly increasing xs; no overshoot between neighbours. */
@@ -162,9 +189,9 @@ export function monotonePath(xs, ys) {
   return path;
 }
 
-function formatDate(seconds) {
+function formatDate(seconds, withYear = false) {
   try {
-    return new Date(seconds * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return new Date(seconds * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) });
   } catch {
     return "";
   }
@@ -196,9 +223,7 @@ function rankLabel(ordinal, ranks) {
   return { rank, text: `${rank?.name || `Rank ${tier}`} ${rounded - (tier - 1) * SUBRANKS}` };
 }
 
-// Layout: tier icons and names in the left gutter, tier bands behind a green line and area, and the latest
-// real rank (not a group average) as a callout in the right gutter.
-export function buildChartSvg(points, ranks, { width = 1000, height = 140, current } = {}) {
+function chartLayout(points, width, height) {
   const w = Math.max(320, Math.round(width));
   const h = Math.max(90, Math.round(height));
   const left = Math.round(w * PLOT_LEFT_SHARE);
@@ -218,6 +243,13 @@ export function buildChartSvg(points, ranks, { width = 1000, height = 140, curre
   const xs = points.map((_, index) => (points.length === 1 ? left + plotW / 2 : left + pad + (index / (points.length - 1)) * (plotW - 2 * pad)));
   const ys = points.map(([, ordinal]) => y(ordinal));
   const bandH = plotH / (highTier - lowTier + 1);
+  return { w, h, left, top, plotW, plotH, plotBottom, lowTier, highTier, bandH, ordinals, xs, ys, y };
+}
+
+// Layout: tier icons and names in the left gutter, tier bands behind a green line and area, and the latest
+// real rank (not a group average) as a callout in the right gutter.
+export function buildChartSvg(points, ranks, { width = 1000, height = 140, current } = {}) {
+  const { w, h, left, top, plotW, plotH, plotBottom, lowTier, highTier, bandH, ordinals, xs, ys, y } = chartLayout(points, width, height);
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Radiance, Segoe UI, sans-serif">`,
     `<defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ACCENT}" stop-opacity="0.22"/><stop offset="1" stop-color="${ACCENT}" stop-opacity="0"/></linearGradient></defs>`,
@@ -272,6 +304,65 @@ export function buildChartSvg(points, ranks, { width = 1000, height = 140, curre
     parts.push(`<image href="${calloutIcon}" x="${cx}" y="${round(cy - 8)}" width="30" height="30"/>`);
   }
   parts.push(`<text data-current="1" x="${calloutIcon ? cx + 36 : cx}" y="${round(cy + 13)}" fill="${lift(callout.rank?.color)}" font-size="17" font-weight="800">${escapeText(callout.text)}</text>`);
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+const CARD_WIDTH = 216;
+const CARD_HEIGHT = 86;
+const CARD_FILL = "#1c2622";
+const LOSS = "#ee5945";
+
+function detailLines(detail) {
+  const kda = detail.kda.map((value) => (detail.matches === 1 ? String(value) : value.toFixed(1))).join(" / ");
+  if (detail.matches === 1) {
+    const result = [["Loss", LOSS], ["Win", ACCENT], ["Not scored", INK]][detail.wins ? 1 : detail.losses ? 0 : 2];
+    const hero = heroName(detail.hero);
+    return [
+      `<tspan fill="${result[1]}">${result[0]}</tspan>${hero ? ` as ${escapeText(hero)}` : ""}`,
+      `${kda} K / D / A, ${detail.minutes} min`,
+      formatDate(detail.to, true),
+    ];
+  }
+  const from = formatDate(detail.from);
+  const to = formatDate(detail.to, true);
+  return [
+    `${detail.matches} matches: <tspan fill="${ACCENT}">${detail.wins} won</tspan>, <tspan fill="${LOSS}">${detail.losses} lost</tspan>`,
+    `${kda} average K / D / A`,
+    from === formatDate(detail.to) ? to : `${from} to ${to}`,
+  ];
+}
+
+/** Index of the point nearest to x, or -1 when (x, y) is outside the plot. */
+export function pointAt(points, x, y, { width = 1000, height = 140 } = {}) {
+  const { h, left, plotW, xs } = chartLayout(points, width, height);
+  if (!(x >= left && x <= left + plotW && y >= 0 && y <= h)) return -1;
+  let nearest = 0;
+  xs.forEach((value, index) => { if (Math.abs(value - x) < Math.abs(xs[nearest] - x)) nearest = index; });
+  return nearest;
+}
+
+// The card is solid inside the page, so the line does not run through its text; the scene still shines through.
+export function buildHoverSvg(points, details, ranks, index, { width = 1000, height = 140 } = {}) {
+  const { w, h, left, top, plotW, plotBottom, xs, ys } = chartLayout(points, width, height);
+  const x = xs[index];
+  const y = ys[index];
+  const cardX = x + 14 + CARD_WIDTH <= left + plotW ? x + 14 : Math.max(0, x - 14 - CARD_WIDTH);
+  const cardY = Math.max(0, Math.min(h - CARD_HEIGHT, y - CARD_HEIGHT / 2));
+  const { rank, text } = rankLabel(points[index][1], ranks);
+  const icon = localIcon(rank?.icon);
+  const title = details[index].matches === 1 ? text : `${text} average`;
+  const parts = [
+    `<svg xmlns="http://www.w3.org/2000/svg" data-hover="${index}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Radiance, Segoe UI, sans-serif" style="position:absolute;left:0;top:0;pointer-events:none">`,
+    `<line x1="${round(x)}" x2="${round(x)}" y1="${top}" y2="${plotBottom}" stroke="${INK}" stroke-opacity="0.4"/>`,
+    `<circle cx="${round(x)}" cy="${round(y)}" r="6" fill="${INK}"/>`,
+    `<rect x="${round(cardX)}" y="${round(cardY)}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="3" fill="${CARD_FILL}"/>`,
+  ];
+  if (icon) parts.push(`<image href="${icon}" x="${round(cardX + 10)}" y="${round(cardY + 6)}" width="22" height="22"/>`);
+  parts.push(`<text x="${round(cardX + (icon ? 38 : 10))}" y="${round(cardY + 22)}" fill="${lift(rank?.color)}" font-size="15" font-weight="800">${escapeText(title)}</text>`);
+  detailLines(details[index]).forEach((line, row) => {
+    parts.push(`<text x="${round(cardX + 10)}" y="${round(cardY + 42 + row * 17)}" fill="${row === 2 ? MUTED : INK}" font-size="13" font-weight="600">${line}</text>`);
+  });
   parts.push("</svg>");
   return parts.join("");
 }
@@ -348,17 +439,35 @@ export async function runRankHistory({
     publish({ request: query.request, kind: "empty", points: 0, ...extra }, documentRef, locationRef);
     return { ok: true, points: 0 };
   }
+  const details = pointDetails(points, query.group);
+  const measure = () => {
+    const size = viewport();
+    return { width: size.width || 1000, height: size.height || 140 };
+  };
+  let chart = "";
+  let hovered = -1;
+  const hover = (index, size = measure()) => {
+    if (index === hovered) return;
+    hovered = index;
+    documentRef.body.innerHTML = chart + (index < 0 ? "" : buildHoverSvg(grouped, details, ranks, index, size));
+  };
   // Panorama can load the page before laying out its panel, so draw at the current size and redraw on resize.
   const draw = () => {
-    const size = viewport();
     try {
-      documentRef.body.innerHTML = buildChartSvg(grouped, ranks, { width: size.width || 1000, height: size.height || 140, current: points.at(-1)[1] });
+      chart = buildChartSvg(grouped, ranks, { ...measure(), current: points.at(-1)[1] });
+      hovered = -1;
+      documentRef.body.innerHTML = chart;
     } catch {
       /* page is unloading */
     }
   };
   draw();
   resizeTarget?.addEventListener?.("resize", draw);
+  documentRef.addEventListener?.("mousemove", (event) => {
+    const size = measure();
+    hover(pointAt(grouped, event.clientX, event.clientY, size), size);
+  });
+  documentRef.documentElement?.addEventListener?.("mouseleave", () => hover(-1));
   publish({ request: query.request, kind: "ready", points: grouped.length, ...extra }, documentRef, locationRef);
   return { ok: true, points: grouped.length };
 }

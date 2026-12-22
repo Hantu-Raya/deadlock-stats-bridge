@@ -1,10 +1,10 @@
 // Display page for the ShowRank playstyle radar on the profile page.
 // Each axis is the player's 30-day average placed in the community's distribution for the same window.
 // Panorama shows this page in a noninteractive CitadelHTMLPanel and reads only the status title.
-import { ApiError, fetchEnvelope } from "./api.js?v=20261222-2";
-import { interpolatePercentile } from "./metrics.js?v=20261222-2";
-import { readCache, readCooldown, writeCache, writeCooldown } from "./page-cache.js?v=20261222-2";
-import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-2";
+import { ApiError, fetchEnvelope } from "./api.js?v=20261222-3";
+import { interpolatePercentile } from "./metrics.js?v=20261222-3";
+import { readCache, readCooldown, writeCache, writeCooldown } from "./page-cache.js?v=20261222-3";
+import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-3";
 
 export const PLAY_TITLE_PREFIX = "DLPLAY1:";
 export const PLAY_PROTOCOL = 1;
@@ -171,10 +171,7 @@ export function buildRadarSvg(axes, { width = 400, height = 260 } = {}) {
     const dy = Math.sin(angle(index)) < -0.5 ? -4 : Math.sin(angle(index)) > 0.5 ? 12 : 4;
     const highlighted = axis.score !== null && top !== null && top - axis.score <= 0.5;
     const fill = highlighted ? GREEN : INK;
-    parts.push(`<text fill="${fill}" x="${round(x)}" y="${round(y + dy)}" font-size="13" font-weight="800" letter-spacing="0.6" text-anchor="${anchor}">${escapeText(axis.label)}${axis.score !== null && anchor === "middle" ? ` ${Math.round(axis.score)}` : ""}</text>`);
-    if (axis.score !== null && anchor !== "middle") {
-      parts.push(`<text fill="${fill}" x="${round(x)}" y="${round(y + dy + 16)}" font-size="13" font-weight="800" text-anchor="${anchor}">${Math.round(axis.score)}</text>`);
-    }
+    parts.push(`<text fill="${fill}" x="${round(x)}" y="${round(y + dy)}" font-size="13" font-weight="800" letter-spacing="0.6" text-anchor="${anchor}">${escapeText(axis.label)}</text>`);
     if (axis.score === null) {
       parts.push(`<text fill="${MUTED}" x="${round(x)}" y="${round(y + dy + 14)}" font-size="11" font-weight="700" text-anchor="${anchor}">N/A</text>`);
     }
