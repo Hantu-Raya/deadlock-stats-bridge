@@ -1,10 +1,10 @@
 // Display page for the ShowRank playstyle radar on the profile page.
 // Each axis is the player's 30-day average placed in the community's distribution for the same window.
 // Panorama shows this page in a noninteractive CitadelHTMLPanel and reads only the status title.
-import { ApiError, fetchEnvelope } from "./api.js?v=20261019-8";
-import { interpolatePercentile } from "./metrics.js?v=20261019-8";
-import { readCache, readCooldown, writeCache, writeCooldown } from "./page-cache.js?v=20261019-8";
-import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261019-8";
+import { ApiError, fetchEnvelope } from "./api.js?v=20261222-1";
+import { interpolatePercentile } from "./metrics.js?v=20261222-1";
+import { readCache, readCooldown, writeCache, writeCooldown } from "./page-cache.js?v=20261222-1";
+import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-1";
 
 export const PLAY_TITLE_PREFIX = "DLPLAY1:";
 export const PLAY_PROTOCOL = 1;
@@ -25,7 +25,9 @@ const REQUEST_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ACCOUNT_PATTERN = /^[1-9][0-9]{0,9}$/;
 const MAX_ACCOUNT = 4294967295;
 const DAY_S = 86400;
-const GREEN = "#7ee2a8";
+const GREEN = "#69e799";
+const INK = "#ffefd7";
+const MUTED = "#c9bda9";
 
 /** Clockwise from the top, matching the reference layout. */
 export const AXES = Object.freeze([
@@ -147,11 +149,11 @@ export function buildRadarSvg(axes, { width = 400, height = 260 } = {}) {
   const top = known.length ? Math.max(...known.map((axis) => axis.score)) : null;
   const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Radiance, Segoe UI, sans-serif">`];
   for (const share of [0.25, 0.5, 0.75, 1]) {
-    parts.push(`<polygon points="${ring(share)}" fill="none" stroke="#ffffff" stroke-opacity="${share === 1 ? 0.45 : 0.2}"/>`);
+    parts.push(`<polygon points="${ring(share)}" fill="none" stroke="${INK}" stroke-opacity="${share === 1 ? 0.45 : 0.2}"/>`);
   }
   axes.forEach((_, index) => {
     const [x, y] = at(index, 1);
-    parts.push(`<line x1="${round(cx)}" y1="${round(cy)}" x2="${round(x)}" y2="${round(y)}" stroke="#ffffff" stroke-opacity="0.2"/>`);
+    parts.push(`<line x1="${round(cx)}" y1="${round(cy)}" x2="${round(x)}" y2="${round(y)}" stroke="${INK}" stroke-opacity="0.2"/>`);
   });
   if (known.length === axes.length) {
     const shape = axes.map((axis, index) => at(index, axis.score / 100).map(round).join(",")).join(" ");
@@ -160,7 +162,7 @@ export function buildRadarSvg(axes, { width = 400, height = 260 } = {}) {
   axes.forEach((axis, index) => {
     if (axis.score === null) return;
     const [x, y] = at(index, axis.score / 100);
-    parts.push(`<circle cx="${round(x)}" cy="${round(y)}" r="3" fill="#ffffff" stroke="${GREEN}" stroke-width="1"/>`);
+    parts.push(`<circle cx="${round(x)}" cy="${round(y)}" r="3" fill="${INK}" stroke="${GREEN}" stroke-width="1"/>`);
   });
   axes.forEach((axis, index) => {
     const [x, y] = at(index, 1.12);
@@ -168,13 +170,13 @@ export function buildRadarSvg(axes, { width = 400, height = 260 } = {}) {
     const anchor = Math.abs(cos) < 0.2 ? "middle" : cos > 0 ? "start" : "end";
     const dy = Math.sin(angle(index)) < -0.5 ? -4 : Math.sin(angle(index)) > 0.5 ? 12 : 4;
     const highlighted = axis.score !== null && top !== null && top - axis.score <= 0.5;
-    const fill = highlighted ? GREEN : "#ffffff";
+    const fill = highlighted ? GREEN : INK;
     parts.push(`<text fill="${fill}" x="${round(x)}" y="${round(y + dy)}" font-size="13" font-weight="800" letter-spacing="0.6" text-anchor="${anchor}">${escapeText(axis.label)}</text>`);
     if (axis.score === null) {
-      parts.push(`<text fill="#bdbdbd" x="${round(x)}" y="${round(y + dy + 14)}" font-size="11" font-weight="700" text-anchor="${anchor}">N/A</text>`);
+      parts.push(`<text fill="${MUTED}" x="${round(x)}" y="${round(y + dy + 14)}" font-size="11" font-weight="700" text-anchor="${anchor}">N/A</text>`);
     }
   });
-  parts.push(`<text fill="#bdbdbd" x="${round(cx)}" y="${h - 4}" font-size="11" font-weight="700" letter-spacing="1" text-anchor="middle">LAST 30 DAYS · RANKED + STANDARD</text>`);
+  parts.push(`<text fill="${MUTED}" x="${round(cx)}" y="${h - 4}" font-size="11" font-weight="700" letter-spacing="1" text-anchor="middle">LAST 30 DAYS · RANKED + STANDARD</text>`);
   parts.push("</svg>");
   return parts.join("");
 }

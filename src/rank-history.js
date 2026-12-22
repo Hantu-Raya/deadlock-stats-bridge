@@ -1,8 +1,8 @@
 // Display page for the ShowRank "Rank History" profile tab.
 // Panorama shows this page in a noninteractive CitadelHTMLPanel and reads only the status title.
-import { ApiError, FETCH_TIMEOUT_MS, fetchEnvelope } from "./api.js?v=20261019-8";
-import { readCache, writeCache } from "./page-cache.js?v=20261019-8";
-import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261019-8";
+import { ApiError, fetchEnvelope } from "./api.js?v=20261222-1";
+import { readCache, writeCache } from "./page-cache.js?v=20261222-1";
+import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-1";
 
 export const RANK_TITLE_PREFIX = "DLRANKH1:";
 export const RANK_PROTOCOL = 1;
@@ -13,8 +13,6 @@ export const RANKS_TTL_MS = 60 * 60 * 1000;
 const API_ORIGIN = "https://api.deadlock-api.com";
 const HISTORY_PREFIX = "dlrh:history:v1:";
 const RANKS_KEY = "dlrh:ranks:v2";
-const MMR_DOWN_KEY = "dlrh:mmr-down:v1";
-const MMR_DOWN_TTL_MS = 60 * 60 * 1000;
 const MAX_HISTORY_ENTRIES = 8;
 const REQUEST_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ACCOUNT_PATTERN = /^[1-9][0-9]{0,9}$/;
@@ -57,24 +55,6 @@ export function normalizeHistory(data) {
     if (!row || typeof row !== "object" || row.match_mode !== RANKED_MATCH_MODE) continue;
     if (!Number.isSafeInteger(row.match_id) || !Number.isSafeInteger(row.start_time) || row.start_time <= 0) continue;
     const ordinal = badgeOrdinal(row.ranked_display_badge);
-    if (ordinal && !byMatch.has(row.match_id)) byMatch.set(row.match_id, [row.start_time, ordinal, row.match_id]);
-  }
-  return [...byMatch.values()]
-    .sort((a, b) => a[0] - b[0] || a[2] - b[2])
-    .map(([time, ordinal]) => [time, ordinal]);
-}
-
-/**
- * The same points as normalizeHistory, from /mmr-history rows ({match_id, start_time, rank}). That endpoint
- * only lists ranked matches, is about 2 KB on the wire instead of 100-200 KB, and `rank` is the badge.
- */
-export function normalizeMmrHistory(data) {
-  if (!Array.isArray(data)) throw invalidPayload();
-  const byMatch = new Map();
-  for (const row of data) {
-    if (!row || typeof row !== "object") continue;
-    if (!Number.isSafeInteger(row.match_id) || !Number.isSafeInteger(row.start_time) || row.start_time <= 0) continue;
-    const ordinal = badgeOrdinal(row.rank);
     if (ordinal && !byMatch.has(row.match_id)) byMatch.set(row.match_id, [row.start_time, ordinal, row.match_id]);
   }
   return [...byMatch.values()]
@@ -168,16 +148,18 @@ function formatDate(seconds) {
 export const PLOT_LEFT_SHARE = 0.12;
 export const PLOT_RIGHT_SHARE = 0.15;
 // A deeper green than the UI accent: the user wants the line and fill to contrast with the bright text.
-const ACCENT = "#3fbf7f";
-const MUTED = "#c4c9d0";
+const ACCENT = "#69e799";
+const INK = "#ffefd7";
+const MUTED = "#c9bda9";
 const MAX_MARKED_POINTS = 40;
 
-// Mixes an API rank colour 35% toward white so dim tiers (Phantom grey) stay readable over the scene.
+// Mixes an API rank colour 35% toward cream so dim tiers (Phantom grey) stay readable over the scene.
 function lift(color) {
   const match = /^#([0-9a-f]{6})$/i.exec(color || "");
-  if (!match) return "#ffffff";
+  if (!match) return INK;
   const value = parseInt(match[1], 16);
-  return `#${[16, 8, 0].map((shift) => Math.round(((value >> shift) & 255) * 0.65 + 255 * 0.35).toString(16).padStart(2, "0")).join("")}`;
+  const ink = parseInt(INK.slice(1), 16);
+  return `#${[16, 8, 0].map((shift) => Math.round(((value >> shift) & 255) * 0.65 + ((ink >> shift) & 255) * 0.35).toString(16).padStart(2, "0")).join("")}`;
 }
 
 function rankLabel(ordinal, ranks) {
@@ -218,10 +200,10 @@ export function buildChartSvg(points, ranks, { width = 1000, height = 140, curre
     const bandTop = y(tier * SUBRANKS + 0.5);
     const center = bandTop + bandH / 2;
     if ((tier - lowTier) % 2 === 0) {
-      parts.push(`<rect x="${left}" y="${round(bandTop)}" width="${plotW}" height="${round(bandH)}" fill="#ffffff" fill-opacity="0.035"/>`);
+      parts.push(`<rect x="${left}" y="${round(bandTop)}" width="${plotW}" height="${round(bandH)}" fill="${INK}" fill-opacity="0.035"/>`);
     }
     if (tier > lowTier) {
-      parts.push(`<line x1="${left}" x2="${left + plotW}" y1="${round(bandTop + bandH)}" y2="${round(bandTop + bandH)}" stroke="#ffffff" stroke-opacity="0.14"/>`);
+      parts.push(`<line x1="${left}" x2="${left + plotW}" y1="${round(bandTop + bandH)}" y2="${round(bandTop + bandH)}" stroke="${INK}" stroke-opacity="0.14"/>`);
     }
     const size = Math.min(24, bandH - 2);
     const icon = localIcon(rank?.icon);
@@ -232,7 +214,7 @@ export function buildChartSvg(points, ranks, { width = 1000, height = 140, curre
       parts.push(`<text x="40" y="${round(center + 4.5)}" fill="${lift(rank?.color)}" font-size="12" font-weight="800" letter-spacing="1">${escapeText((rank?.name || `Rank ${tier}`).toUpperCase())}</text>`);
     }
   }
-  parts.push(`<line data-baseline="1" x1="${left}" x2="${left + plotW}" y1="${plotBottom}" y2="${plotBottom}" stroke="#ffffff" stroke-opacity="0.22"/>`);
+  parts.push(`<line data-baseline="1" x1="${left}" x2="${left + plotW}" y1="${plotBottom}" y2="${plotBottom}" stroke="${INK}" stroke-opacity="0.22"/>`);
   const line = monotonePath(xs, ys);
   if (points.length > 1) {
     parts.push(`<path d="${line} L${round(xs.at(-1))},${plotBottom} L${round(xs[0])},${plotBottom} Z" fill="url(#area)"/>`);
@@ -276,44 +258,13 @@ async function loadRanks(deps) {
   return ranks;
 }
 
-const isAbort = (error, signal) => Boolean(signal?.aborted) || error?.name === "AbortError";
-
-/** True when mmr-history failed in a way match-history can cover: an HTTP error other than 429, or unusable data. */
-function mmrFallbackFailure(error) {
-  if (error?.code === "invalid_payload") return true;
-  return (error instanceof ApiError || error?.name === "ApiError") && Number.isInteger(error.status) && error.status > 0 && error.status !== 429;
-}
-
-// mmr-history is the cheap source (~2 KB); match-history (100-200 KB) is the fallback. Both share one FETCH_TIMEOUT_MS budget.
+// match-history is the only endpoint with ranked badges; the lighter mmr-history was removed from the API.
 async function loadHistory(account, deps) {
   const key = `${HISTORY_PREFIX}${account}`;
   const cached = readCache(deps.storage, key, HISTORY_TTL_MS, deps.now());
   if (cached) return cached;
-  const started = Date.now();
-  const remaining = () => FETCH_TIMEOUT_MS - (Date.now() - started);
-  let points = null;
-  if (readCache(deps.storage, MMR_DOWN_KEY, MMR_DOWN_TTL_MS, deps.now()) !== true) {
-    let failure = null;
-    try {
-      const { data } = await fetchEnvelope(`${API_ORIGIN}/v1/players/${account}/mmr-history`, deps.fetchImpl, deps.signal, { timeoutMs: remaining() });
-      points = normalizeMmrHistory(data);
-      if (!points.length) {
-        points = null;
-        failure = invalidPayload();
-      }
-    } catch (error) {
-      if (isAbort(error, deps.signal) || !mmrFallbackFailure(error)) throw error;
-      failure = error;
-    }
-    if (failure) {
-      writeCache(deps.storage, MMR_DOWN_KEY, true, deps.now());
-      if (remaining() <= 0) throw failure;
-    }
-  }
-  if (!points) {
-    const { data } = await fetchEnvelope(`${API_ORIGIN}/v1/players/${account}/match-history`, deps.fetchImpl, deps.signal, { timeoutMs: remaining() });
-    points = normalizeHistory(data);
-  }
+  const { data } = await fetchEnvelope(`${API_ORIGIN}/v1/players/${account}/match-history`, deps.fetchImpl, deps.signal);
+  const points = normalizeHistory(data);
   writeCache(deps.storage, key, points, deps.now(), { prefix: HISTORY_PREFIX, max: MAX_HISTORY_ENTRIES });
   return points;
 }

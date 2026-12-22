@@ -141,7 +141,8 @@ test("radar svg draws the polygon only with all six scores and highlights the to
   const svg = buildRadarSvg(axes, { width: 400, height: 260 });
   assert.equal((svg.match(/<polygon /g) || []).length, 5, "four grid rings plus the score polygon");
   assert.equal((svg.match(/<circle /g) || []).length, 6);
-  assert.match(svg, /fill="#7ee2a8"[^>]*>PUSHER</, "the highest axis label is green");
+  assert.match(svg, /fill="#69e799"[^>]*>PUSHER</, "the highest axis label is the stock green");
+  assert.doesNotMatch(svg, /#ffffff|#bdbdbd/i, "the radar uses stock cream, not white or grey");
   const partial = buildRadarSvg(axes.map((axis) => (axis.id === "early" ? { ...axis, score: null } : axis)), { width: 400, height: 260 });
   assert.equal((partial.match(/<polygon /g) || []).length, 4, "no filled polygon when an axis is unavailable");
   assert.match(partial, /EARLY IMPACT<\/text><text[^>]*>N\/A/);
