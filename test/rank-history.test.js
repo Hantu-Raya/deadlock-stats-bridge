@@ -75,7 +75,7 @@ function page({ fetchImpl, search = query(), storage = new MemoryStorage(), now 
 }
 
 test("query parsing accepts only the four group sizes and canonical accounts", () => {
-  assert.deepEqual(parseRankQuery(query()), { request: "q1", account: 487348881, group: 5 });
+  assert.deepEqual(parseRankQuery(query()), { request: "q1", account: 487348881, group: 5, matches: false });
   for (const group of ["1", "10", "25"]) assert.equal(parseRankQuery(query({ group })).group, Number(group));
   for (const bad of [{ group: "3" }, { group: "" }, { account_id: "0" }, { account_id: "012" }, { account_id: "4294967296" }, { request: "a b" }, { protocol: "2" }]) {
     assert.equal(parseRankQuery(query(bad)), null, JSON.stringify(bad));
@@ -260,4 +260,31 @@ test("history comes only from match-history: a failure is reported without tryin
     assert.equal(result.code, code, name);
     assert.deepEqual(historyCalls(urls), ["match-history"], name);
   }
+});
+
+test("the latest matches travel in the title only when the page is asked for them", async () => {
+  const row = (id, extra) => ({ ...match(id, 1_700_000_000 + id, 96), hero_id: 7, match_duration_s: 1800, net_worth: 34567, player_team: 1, match_result: 1, player_match_outcome: 0, game_mode: 1, ...extra });
+  const rows = [
+    row(1, { match_result: 0 }), row(2, { match_mode: 1, ranked_display_badge: null }), row(3, { player_match_outcome: 5 }),
+    row(4, { game_mode: 4, match_mode: 1 }), row(5, { hero_id: null }), ...[6, 7, 8, 9, 10, 11].map((id) => row(id)),
+  ];
+  const asked = page({ fetchImpl: router({ mh: rows }), search: query({ matches: "9" }) });
+  assert.equal((await asked.run()).ok, true);
+  assert.deepEqual(asked.payload().matches, [
+    ...[11, 10, 9, 8, 7, 6].map((id) => [id, 7, 1_700_000_000 + id, 1800, 34567, 1, 4]),
+    [4, 7, 1_700_000_004, 1800, 34567, 1, 9],
+    [3, 7, 1_700_000_003, 1800, 34567, 2, 4],
+    [2, 7, 1_700_000_002, 1800, 34567, 1, 1],
+  ], "newest first, nine at most, unusable rows skipped");
+  assert.ok(asked.documentRef.title.length <= 1024, `title is ${asked.documentRef.title.length} characters`);
+  const cached = page({ fetchImpl: () => { throw new Error("cached"); }, storage: asked.storage, search: query({ group: "1", matches: "9" }) });
+  await cached.run();
+  assert.equal(cached.payload().matches.length, 9, "a group change keeps the matches without a request");
+  const older = page({ fetchImpl: router({ mh: rows }) });
+  await older.run();
+  assert.equal("matches" in older.payload(), false, "released versions reject long titles, so they get none");
+  const unranked = page({ fetchImpl: router({ mh: [row(2, { match_mode: 1, ranked_display_badge: null })] }), search: query({ matches: "9" }) });
+  await unranked.run();
+  assert.equal(unranked.payload().kind, "empty");
+  assert.equal(unranked.payload().matches.length, 1, "a player without a rank still has a match history");
 });

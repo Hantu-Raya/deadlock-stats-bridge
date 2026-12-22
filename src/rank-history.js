@@ -11,7 +11,8 @@ export const GROUP_SIZES = Object.freeze([1, 5, 10, 25]);
 export const HISTORY_TTL_MS = 5 * 60 * 1000;
 export const RANKS_TTL_MS = 60 * 60 * 1000;
 const API_ORIGIN = "https://api.deadlock-api.com";
-const HISTORY_PREFIX = "dlrh:history:v1:";
+const HISTORY_PREFIX = "dlrh:history:v2:";
+export const MATCH_ROWS = 9;
 const RANKS_KEY = "dlrh:ranks:v2";
 const MAX_HISTORY_ENTRIES = 8;
 const REQUEST_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -35,7 +36,7 @@ export function parseRankQuery(search) {
   if (typeof request !== "string" || !REQUEST_PATTERN.test(request)) return null;
   if (typeof accountText !== "string" || !ACCOUNT_PATTERN.test(accountText) || Number(accountText) > MAX_ACCOUNT) return null;
   if (!GROUP_SIZES.includes(group) || params.get("group") !== String(group)) return null;
-  return { request, account: Number(accountText), group };
+  return { request, account: Number(accountText), group, matches: params.get("matches") === String(MATCH_ROWS) };
 }
 
 /** Badge 96 is tier 9 subrank 6. Returns the continuous ordinal (tier - 1) * 6 + subrank, or 0 when invalid. */
@@ -60,6 +61,30 @@ export function normalizeHistory(data) {
   return [...byMatch.values()]
     .sort((a, b) => a[0] - b[0] || a[2] - b[2])
     .map(([time, ordinal]) => [time, ordinal]);
+}
+
+const STREET_BRAWL_GAME_MODE = 4;
+const STREET_BRAWL = 9;
+const NOT_SCORED = 5;
+const count = (value) => Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * The newest matches for the native match blocks, as
+ * [match_id, hero_id, start_time, duration_s, net_worth, result, mode].
+ * result: 0 loss, 1 win, 2 not scored. mode: the API match_mode, or 9 for Street Brawl.
+ */
+export function latestMatches(data) {
+  if (!Array.isArray(data)) throw invalidPayload();
+  return data
+    .filter((row) => row && row.match_id > 0 && row.hero_id > 0 && row.start_time > 0 &&
+      [row.match_id, row.hero_id, row.start_time, row.match_duration_s, row.net_worth, row.match_mode].every(count))
+    .sort((a, b) => b.start_time - a.start_time || b.match_id - a.match_id)
+    .slice(0, MATCH_ROWS)
+    .map((row) => [
+      row.match_id, row.hero_id, row.start_time, row.match_duration_s, row.net_worth,
+      row.player_match_outcome === NOT_SCORED ? 2 : row.match_result === row.player_team ? 1 : 0,
+      row.game_mode === STREET_BRAWL_GAME_MODE ? STREET_BRAWL : row.match_mode,
+    ]);
 }
 
 // Tier icons are 64 px thumbnails shipped with the page (tools/make-rank-thumbnails.mjs); the CDN has no small variant.
@@ -264,9 +289,9 @@ async function loadHistory(account, deps) {
   const cached = readCache(deps.storage, key, HISTORY_TTL_MS, deps.now());
   if (cached) return cached;
   const { data } = await fetchEnvelope(`${API_ORIGIN}/v1/players/${account}/match-history`, deps.fetchImpl, deps.signal);
-  const points = normalizeHistory(data);
-  writeCache(deps.storage, key, points, deps.now(), { prefix: HISTORY_PREFIX, max: MAX_HISTORY_ENTRIES });
-  return points;
+  const history = { points: normalizeHistory(data), matches: latestMatches(data) };
+  writeCache(deps.storage, key, history, deps.now(), { prefix: HISTORY_PREFIX, max: MAX_HISTORY_ENTRIES });
+  return history;
 }
 
 export async function runRankHistory({
@@ -288,8 +313,9 @@ export async function runRankHistory({
   const deps = { fetchImpl, storage, now, signal };
   let ranks;
   let points;
+  let matches;
   try {
-    [ranks, points] = await Promise.all([loadRanks(deps), loadHistory(query.account, deps)]);
+    [ranks, { points, matches }] = await Promise.all([loadRanks(deps), loadHistory(query.account, deps)]);
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") return { ok: false, code: "aborted" };
     const code = errorCode(error);
@@ -298,10 +324,11 @@ export async function runRankHistory({
     return { ok: false, code };
   }
   if (signal?.aborted) return { ok: false, code: "aborted" };
+  const extra = query.matches ? { matches } : {};
   const grouped = groupPoints(points, query.group);
   if (!grouped.length) {
     showMessage(documentRef, "No ranked matches with a rank yet.");
-    publish({ request: query.request, kind: "empty", points: 0 }, documentRef, locationRef);
+    publish({ request: query.request, kind: "empty", points: 0, ...extra }, documentRef, locationRef);
     return { ok: true, points: 0 };
   }
   // Panorama can load the page before laying out its panel, so draw at the current size and redraw on resize.
@@ -315,7 +342,7 @@ export async function runRankHistory({
   };
   draw();
   resizeTarget?.addEventListener?.("resize", draw);
-  publish({ request: query.request, kind: "ready", points: grouped.length }, documentRef, locationRef);
+  publish({ request: query.request, kind: "ready", points: grouped.length, ...extra }, documentRef, locationRef);
   return { ok: true, points: grouped.length };
 }
 
