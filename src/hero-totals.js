@@ -1,9 +1,9 @@
 // Data page for the profile's hero list bars and All Time Stats. It draws nothing: Panorama reads the status title.
-// Without `hero` it sends every hero's totals. With `hero` it sends that hero's healing, which the totals do not have.
-import { ApiError, fetchEnvelope } from "./api.js?v=20261222-3";
-import { HEROES, heroClass } from "./heroes.js?v=20261222-3";
-import { readCache, writeCache } from "./page-cache.js?v=20261222-3";
-import { createStatus, errorCode, startPage } from "./page-status.js?v=20261222-3";
+// Without `hero` it sends every hero's totals and the id of the most played one. With `hero` it sends that hero's healing, which the totals do not have.
+import { ApiError, fetchEnvelope } from "./api.js?v=20261222-4";
+import { HEROES, heroClass } from "./heroes.js?v=20261222-4";
+import { readCache, writeCache } from "./page-cache.js?v=20261222-4";
+import { createStatus, errorCode, startPage } from "./page-status.js?v=20261222-4";
 
 export const TOTALS_TITLE_PREFIX = "DLHEROT1:";
 export const TOTALS_PROTOCOL = 1;
@@ -28,6 +28,8 @@ export const TOTAL_FIELDS = Object.freeze([
 const invalidPayload = () => new ApiError("Deadlock API payload is invalid", { code: "invalid_payload" });
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
 
+const heroIdOf = (name) => Number(Object.keys(HEROES).find((id) => heroClass(id) === name) ?? 0);
+
 export function parseTotalsQuery(search) {
   const params = new URLSearchParams(typeof search === "string" ? search : "");
   const request = params.get("request") ?? "";
@@ -36,7 +38,7 @@ export function parseTotalsQuery(search) {
   if (params.get("protocol") !== String(TOTALS_PROTOCOL) || !REQUEST_PATTERN.test(request)) return null;
   if (!ACCOUNT_PATTERN.test(account) || Number(account) > MAX_ACCOUNT) return null;
   if (hero === null || hero === ALL_HEROES) return { request, account, hero, heroId: 0 };
-  const heroId = Number(Object.keys(HEROES).find((id) => heroClass(id) === hero) ?? 0);
+  const heroId = heroIdOf(hero);
   return heroId ? { request, account, hero, heroId } : null;
 }
 
@@ -89,7 +91,7 @@ export async function runHeroTotals({
   try {
     const rows = await loadCached(account, `${ANALYTICS}/hero-stats?account_ids=${account}&min_unix_timestamp=0`, normalizeTotals, deps);
     if (hero === null) {
-      publish({ request, kind: rows.length ? "ready" : "empty", heroes: encodeTotals(rows) }, documentRef, locationRef);
+      publish({ request, kind: rows.length ? "ready" : "empty", favorite: rows.length ? heroIdOf(rows[0][0]) : 0, heroes: encodeTotals(rows) }, documentRef, locationRef);
       return { ok: true, heroes: rows.length };
     }
     const matches = rows.filter((row) => hero === ALL_HEROES || row[0] === hero).reduce((sum, row) => sum + row[1], 0);

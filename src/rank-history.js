@@ -1,9 +1,9 @@
 // Display page for the ShowRank "Rank History" profile tab.
 // Panorama reads only the status title. The mouse reaches the page for the hover card on the chart.
-import { ApiError, fetchEnvelope } from "./api.js?v=20261222-3";
-import { heroName } from "./heroes.js?v=20261222-3";
-import { readCache, writeCache } from "./page-cache.js?v=20261222-3";
-import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-3";
+import { ApiError, fetchEnvelope } from "./api.js?v=20261222-4";
+import { heroName } from "./heroes.js?v=20261222-4";
+import { readCache, writeCache } from "./page-cache.js?v=20261222-4";
+import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-4";
 
 export const RANK_TITLE_PREFIX = "DLRANKH1:";
 export const RANK_PROTOCOL = 1;

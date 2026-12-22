@@ -57,12 +57,12 @@ test("the radar page fetches the match history script ahead, in the version the 
 
 test("the chart pages preload every module they need, so none waits for another", () => {
   const imports = (file) => collect().filter((ref) => ref.file === file).map((ref) => ref.path.replace("./", "").replace("src/", "") + ref.query);
-  for (const page of ["rank-history.html", "playstyle.html", "hero-totals.html"]) {
+  for (const page of ["rank-history.html", "playstyle.html", "hero-totals.html", "settings.html"]) {
     const needed = new Set(imports(page));
     for (const module of needed) for (const next of imports(`src/${module.split("?")[0]}`)) needed.add(next);
     const html = readFileSync(new URL(page, ROOT), "utf8");
     const preloaded = [...html.matchAll(/<link rel="modulepreload" href="\.\/src\/([^"]+)">/g)].map((match) => match[1]);
     assert.deepEqual(preloaded.sort(), [...needed].sort(), page);
-    assert.match(html, /<link rel="preconnect" href="https:\/\/api\.deadlock-api\.com" crossorigin>/);
+    if (page !== "settings.html") assert.match(html, /<link rel="preconnect" href="https:\/\/api\.deadlock-api\.com" crossorigin>/);
   }
 });

@@ -42,7 +42,7 @@ test("thousands of matches over every hero fit in one title, and more never exce
   const title = (scale) => {
     const total = { matches: 100, wins: 50, total_kills: 800, total_assists: 1100, total_last_hits: 18000, total_denies: 500, total_net_worth: 4000000, total_player_damage: 1600000, total_boss_damage: 400000 };
     const heroes = encodeTotals(normalizeTotals(Object.keys(HEROES).map((id) => ({ hero_id: Number(id), ...Object.fromEntries(Object.entries(total).map(([field, value]) => [field, value * scale])) }))));
-    return { heroes: heroes.split(",").length, length: (TOTALS_TITLE_PREFIX + JSON.stringify({ v: 1, request: "z".repeat(16), kind: "ready", heroes })).length };
+    return { heroes: heroes.split(",").length, length: (TOTALS_TITLE_PREFIX + JSON.stringify({ v: 1, request: "z".repeat(16), kind: "ready", favorite: 99, heroes })).length };
   };
   assert.equal(title(1).heroes, Object.keys(HEROES).length);
   assert.ok(title(1).length <= TOTALS_TITLE_LIMIT && title(1000).length <= TOTALS_TITLE_LIMIT, JSON.stringify([title(1), title(1000)]));
@@ -51,7 +51,7 @@ test("thousands of matches over every hero fit in one title, and more never exce
 test("one request serves the totals, and one more the healing of a chosen hero", async () => {
   const host = page(QUERY, { heroes: [row(6, 10), row(1, 30)], metrics: { player_healing: { avg: 1234.56 } } });
   await host.run();
-  assert.deepEqual([host.payload().kind, host.payload().heroes.split(",").length], ["ready", 2]);
+  assert.deepEqual([host.payload().kind, host.payload().heroes.split(",").length, host.payload().favorite], ["ready", 2, 1]);
   await host.run(`${QUERY}&hero=atlas`);
   assert.deepEqual([host.payload().hero, host.payload().healing], ["atlas", 12346]);
   assert.equal(host.calls.length, 2, "the stored totals are used again");

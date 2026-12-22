@@ -1,10 +1,10 @@
 // Display page for the ShowRank playstyle radar on the profile page.
 // Each axis is the player's 30-day average placed in the community's distribution for the same window.
 // Panorama shows this page in a noninteractive CitadelHTMLPanel and reads only the status title.
-import { ApiError, fetchEnvelope } from "./api.js?v=20261222-3";
-import { interpolatePercentile } from "./metrics.js?v=20261222-3";
-import { readCache, readCooldown, writeCache, writeCooldown } from "./page-cache.js?v=20261222-3";
-import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-3";
+import { ApiError, fetchEnvelope } from "./api.js?v=20261222-4";
+import { interpolatePercentile } from "./metrics.js?v=20261222-4";
+import { readCache, readCooldown, writeCache, writeCooldown } from "./page-cache.js?v=20261222-4";
+import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-4";
 
 export const PLAY_TITLE_PREFIX = "DLPLAY1:";
 export const PLAY_PROTOCOL = 1;
