@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 import {
   RANK_TITLE_PREFIX,
@@ -287,4 +289,58 @@ test("the latest matches travel in the title only when the page is asked for the
   await unranked.run();
   assert.equal(unranked.payload().kind, "empty");
   assert.equal(unranked.payload().matches.length, 1, "a player without a rank still has a match history");
+});
+
+// The page's inline script asks for the history while the modules still load. How it could break: a second request for
+// the same data, a request although fresh data is stored, or a malformed query reaching the API.
+const EARLY = readFileSync(new URL("../rank-history.html", import.meta.url), "utf8").match(/<script>([\s\S]*?)<\/script>/)[1];
+function early(search, stored = {}, now = 1_800_000_000_000) {
+  const urls = [];
+  const window = {};
+  const localStorage = { getItem: (key) => stored[key] ?? null };
+  const fetch = (url) => { urls.push(url); return Promise.resolve(jsonResponse(RANKED)); };
+  runInNewContext(EARLY, { window, location: { search }, localStorage, fetch, URLSearchParams, JSON, Date: { now: () => now } });
+  return { urls, window };
+}
+
+test("the early request is reused, so a page load still costs one history call", async () => {
+  const started = early(query({ matches: "9" }));
+  assert.deepEqual(started.urls, ["https://api.deadlock-api.com/v1/players/487348881/match-history"]);
+  const urls = [];
+  const chart = page({ fetchImpl: router({ urls, mh: () => { throw new Error("asked twice"); } }), search: query({ matches: "9" }) });
+  assert.equal((await chart.run({ early: started.window.earlyHistory })).ok, true);
+  assert.deepEqual(historyCalls(urls), []);
+});
+
+test("the early request respects stored data and rejects bad queries", () => {
+  const key = "dlrh:history:v2:487348881";
+  const now = 1_800_000_000_000;
+  assert.equal(early(query(), { [key]: JSON.stringify({ t: now - 299_000, value: {} }) }, now).urls.length, 0, "fresh data needs no request");
+  assert.equal(early(query(), { [key]: JSON.stringify({ t: now - 301_000, value: {} }) }, now).urls.length, 1, "old data is refreshed");
+  for (const bad of [{ account_id: "1/../2" }, { account_id: "" }, { protocol: "2" }]) assert.equal(early(query(bad)).urls.length, 0, JSON.stringify(bad));
+});
+
+test("the page reports progress, with remembered matches at once, only to a host that asked for matches", async () => {
+  const row = (id) => ({ ...match(id, 1_700_000_000 + id, 96), hero_id: 7, match_duration_s: 1800, net_worth: 1000, player_team: 1, match_result: 1, player_match_outcome: 0, game_mode: 1 });
+  const titles = async (options) => {
+    const seen = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const chart = page({ ...options, fetchImpl: async (url) => { await gate; return router({ mh: [row(1), row(2)] })(url); } });
+    const done = chart.run();
+    await new Promise((resolve) => setImmediate(resolve));
+    if (chart.documentRef.title) seen.push(chart.payload());
+    release();
+    await done;
+    seen.push(chart.payload());
+    return { seen, chart };
+  };
+  const first = await titles({ search: query({ matches: "9" }) });
+  assert.deepEqual(first.seen[0], { v: 1, request: "q1", kind: "progress" });
+  assert.equal(first.seen[1].kind, "ready");
+  const later = await titles({ search: query({ matches: "9" }), storage: first.chart.storage, now: () => 1_800_000_000_000 + 60 * 60 * 1000 });
+  assert.equal(later.seen[0].kind, "progress");
+  assert.equal(later.seen[0].matches.length, 2, "matches from the last visit show while the new ones load");
+  const older = await titles({});
+  assert.equal(older.seen.length, 1, "a released version gets no progress titles");
 });

@@ -49,3 +49,20 @@ test("each module is imported under exactly one version across all files", () =>
     assert.equal(byVersion.size, 1, `${module} is imported under several versions: ${JSON.stringify([...byVersion])}`);
   }
 });
+
+test("the radar page fetches the match history script ahead, in the version the match history uses", () => {
+  const script = collect().find((ref) => ref.file === "rank-history.html").query;
+  assert.ok(readFileSync(new URL("playstyle.html", ROOT), "utf8").includes(`<link rel="prefetch" href="./src/rank-history.js${script}">`));
+});
+
+test("the chart pages preload every module they need, so none waits for another", () => {
+  const imports = (file) => collect().filter((ref) => ref.file === file).map((ref) => ref.path.replace("./", "").replace("src/", "") + ref.query);
+  for (const page of ["rank-history.html", "playstyle.html"]) {
+    const needed = new Set(imports(page));
+    for (const module of needed) for (const next of imports(`src/${module.split("?")[0]}`)) needed.add(next);
+    const html = readFileSync(new URL(page, ROOT), "utf8");
+    const preloaded = [...html.matchAll(/<link rel="modulepreload" href="\.\/src\/([^"]+)">/g)].map((match) => match[1]);
+    assert.deepEqual(preloaded.sort(), [...needed].sort(), page);
+    assert.match(html, /<link rel="preconnect" href="https:\/\/api\.deadlock-api\.com" crossorigin>/);
+  }
+});

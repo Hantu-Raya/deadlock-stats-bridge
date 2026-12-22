@@ -1,14 +1,16 @@
 // Display page for the ShowRank "Rank History" profile tab.
 // Panorama shows this page in a noninteractive CitadelHTMLPanel and reads only the status title.
-import { ApiError, fetchEnvelope } from "./api.js?v=20261222-1";
-import { readCache, writeCache } from "./page-cache.js?v=20261222-1";
-import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-1";
+import { ApiError, fetchEnvelope } from "./api.js?v=20261222-2";
+import { readCache, writeCache } from "./page-cache.js?v=20261222-2";
+import { createStatus, errorCode, escapeText, startPage } from "./page-status.js?v=20261222-2";
 
 export const RANK_TITLE_PREFIX = "DLRANKH1:";
 export const RANK_PROTOCOL = 1;
 const { publish, showMessage } = createStatus(RANK_TITLE_PREFIX, RANK_PROTOCOL);
 export const GROUP_SIZES = Object.freeze([1, 5, 10, 25]);
 export const HISTORY_TTL_MS = 5 * 60 * 1000;
+// Matches older than HISTORY_TTL_MS may show while the new ones load.
+const REMEMBERED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const RANKS_TTL_MS = 60 * 60 * 1000;
 const API_ORIGIN = "https://api.deadlock-api.com";
 const HISTORY_PREFIX = "dlrh:history:v2:";
@@ -284,10 +286,11 @@ async function loadRanks(deps) {
 }
 
 // match-history is the only endpoint with ranked badges; the lighter mmr-history was removed from the API.
-async function loadHistory(account, deps) {
+async function loadHistory(account, deps, onWait) {
   const key = `${HISTORY_PREFIX}${account}`;
   const cached = readCache(deps.storage, key, HISTORY_TTL_MS, deps.now());
   if (cached) return cached;
+  onWait(readCache(deps.storage, key, REMEMBERED_TTL_MS, deps.now()));
   const { data } = await fetchEnvelope(`${API_ORIGIN}/v1/players/${account}/match-history`, deps.fetchImpl, deps.signal);
   const history = { points: normalizeHistory(data), matches: latestMatches(data) };
   writeCache(deps.storage, key, history, deps.now(), { prefix: HISTORY_PREFIX, max: MAX_HISTORY_ENTRIES });
@@ -302,6 +305,7 @@ export async function runRankHistory({
   now = () => Date.now(),
   viewport = () => ({ width: globalThis.innerWidth, height: globalThis.innerHeight }),
   resizeTarget = globalThis.window ?? null,
+  early = globalThis.window?.earlyHistory ?? null,
   signal,
 } = {}) {
   const query = parseRankQuery(locationRef?.search ?? "");
@@ -310,12 +314,25 @@ export async function runRankHistory({
     publish({ request: "", kind: "error", code: "invalid_query" }, documentRef, locationRef);
     return { ok: false, code: "invalid_query" };
   }
-  const deps = { fetchImpl, storage, now, signal };
+  // The page's inline script may already have asked for the history; that response is used once.
+  let pending = early;
+  const reuseEarly = (url, options) => {
+    if (pending?.url !== url) return fetchImpl(url, options);
+    const { response } = pending;
+    pending = null;
+    return response;
+  };
+  const deps = { fetchImpl: reuseEarly, storage, now, signal };
+  const onWait = (remembered) => {
+    if (!query.matches) return;
+    const matches = remembered?.matches?.length ? { matches: remembered.matches } : {};
+    publish({ request: query.request, kind: "progress", ...matches }, documentRef, locationRef);
+  };
   let ranks;
   let points;
   let matches;
   try {
-    [ranks, { points, matches }] = await Promise.all([loadRanks(deps), loadHistory(query.account, deps)]);
+    [ranks, { points, matches }] = await Promise.all([loadRanks(deps), loadHistory(query.account, deps, onWait)]);
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") return { ok: false, code: "aborted" };
     const code = errorCode(error);

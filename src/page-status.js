@@ -1,6 +1,6 @@
 // Status reporting shared by the chart pages. Panorama reads only document.title (and the URL hash),
 // so every outcome is published as PREFIX + JSON({v, ...payload}).
-import { ApiError } from "./api.js?v=20261222-1";
+import { ApiError } from "./api.js?v=20261222-2";
 
 export function escapeText(value) {
   return String(value).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
